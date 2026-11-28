@@ -171,6 +171,34 @@ test("MCP handshake, session, discovery, validated call, and streamed result run
   assert.deepEqual(confirmations.at(-1).details, {});
 });
 
+for (const decline of [false, true]) {
+  test("MCP retains earlier results when a later call is " + (decline ? "declined" : "unsuccessful"), async () => {
+    const remote = structuredClone(peerGraph);
+    const names = ["receiving_records", "additional_records"];
+    remote.tools[0].tools = [{ url: "./mcp", tools: names }];
+    const called = [];
+    const { run } = fixture({
+      partnerGraph: remote,
+      confirm: ({ purpose }) => !(decline && called.length === 1 && purpose === "MCP tools/call"),
+      onRequest: (url, options) => {
+        if (url.href !== peer + "mcp") return;
+        const { method, id, params } = JSON.parse(options.body);
+        const reply = (result) => Response.json({ jsonrpc: "2.0", id, result });
+        if (method === "initialize") return reply({ protocolVersion: "2025-06-18" });
+        if (method === "notifications/initialized") return new Response(null, { status: 202 });
+        if (method === "tools/list") return reply({ tools: names.map((name) => ({ name, inputSchema: { type: "object" } })) });
+        called.push(params.name);
+        return reply(params.name === names[0] ? { structuredContent: { records: peerRecords } } : { isError: true });
+      }
+    });
+    const { results, warnings } = await run({ instant: true });
+    assert.deepEqual(results.filter((r) => r.match).map((r) => r.id), ["harbor"]);
+    assert.deepEqual(called, decline ? names.slice(0, 1) : names);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], decline ? /Permission declined/ : /MCP tool reported failure/);
+  });
+}
+
 test("writes require reviewed arguments; failures are not retried", async () => {
   const reviewed = [];
   const { runtime } = fixture({ confirm: (entry) => reviewed.push(entry) && true });

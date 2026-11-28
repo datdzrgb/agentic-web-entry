@@ -253,12 +253,19 @@ export class BrowserRuntime {
           const transport = this.peerPolicyTransport(tool, endpoint, site, turn);
           const records = [];
           for (const approvedTool of tool.tools) {
-            const data = await this.callMcp(endpoint, approvedTool, {}, site, turn, transport);
-            const source = transport ? site.id : endpoint.href;
-            const sourceType = transport ? "mcp-peer" : "mcp";
-            records.push(...recordsOf(data?.records ?? data).map((r) => ({
-              ...r, source, sourceType, independent: new URL(source).origin !== this.base.origin
-            })));
+            try {
+              const data = await this.callMcp(endpoint, approvedTool, {}, site, turn, transport);
+              const source = transport ? site.id : endpoint.href;
+              const sourceType = transport ? "mcp-peer" : "mcp";
+              records.push(...recordsOf(data?.records ?? data).map((r) => ({
+                ...r, source, sourceType, independent: new URL(source).origin !== this.base.origin
+              })));
+            } catch (error) {
+              signal.throwIfAborted();
+              turn.errors.push(error.message);
+              this.trace("error", error.message);
+              break;
+            }
           }
           return records;
         } });
