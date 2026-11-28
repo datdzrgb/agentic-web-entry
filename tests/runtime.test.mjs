@@ -144,7 +144,7 @@ test("MCP handshake, session, discovery, validated call, and streamed result run
     if (method === "tools/list") return Response.json(reply({ tools: [{ name: "receiving_records", inputSchema: { type: "object", additionalProperties: false } }] }));
     assert.deepEqual(params, { name: "receiving_records", arguments: {} });
     return new Response('data: {"jsonrpc":"2.0","method":"notifications/progress"}\n\ndata: ' + JSON.stringify(reply({
-      structuredContent: { records: peerGraph.tools[0].relay_records }
+      content: [{ type: "text", text: JSON.stringify({ records: peerGraph.tools[0].relay_records }) }]
     })) + "\n\n", { headers: { "Content-Type": "text/event-stream" } });
   } });
   assert.equal((await run()).results.filter((r) => r.match)[0].id, "harbor");

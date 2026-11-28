@@ -80,6 +80,19 @@ export class McpClient {
   async call(name, args) {
     const reply = await this.rpc("tools/call", { name, arguments: args });
     if (reply.isError) throw new Error("MCP tool reported failure");
-    return reply.structuredContent ?? reply.content;
+    if (reply.structuredContent != null) return reply.structuredContent;
+    const values = [];
+    for (const block of Array.isArray(reply.content) ? reply.content : []) {
+      if (block?.type !== "text" || typeof block.text !== "string") continue;
+      try {
+        const value = JSON.parse(block.text);
+        if (value && typeof value === "object") values.push(value);
+      } catch {
+        // Ordinary text blocks do not represent structured policy data.
+      }
+    }
+    if (values.length === 1) return values[0];
+    if (values.length > 1) throw new Error("MCP result has ambiguous structured text");
+    return reply.content;
   }
 }
