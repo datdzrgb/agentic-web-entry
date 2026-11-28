@@ -8,7 +8,7 @@ const has = (obj, key) => Object.hasOwn(obj ?? {}, key);
 const readOnly = new Set(["category", "quantity", "hours", "transport"]);
 const schemaKeys = new Set(["$schema", "type", "title", "description", "default", "examples",
   "enum", "const", "properties", "required", "additionalProperties", "items", "maxItems", "minItems",
-  "maxLength", "minLength", "pattern", "minimum", "maximum"]);
+  "maxLength", "minLength", "minimum", "maximum"]);
 
 function address(value, base) {
   const url = new URL(value, base);
@@ -35,10 +35,7 @@ export function validAgainst(value, schema) {
     case "array":
       return Array.isArray(value) && value.length >= (schema.minItems ?? 0) && value.length <= (schema.maxItems ?? 100)
         && (schema.items === undefined || value.every((x) => validAgainst(x, schema.items)));
-    case "string": {
-      if (typeof value !== "string" || value.length < (schema.minLength ?? 0) || value.length > (schema.maxLength ?? 8192)) return false;
-      return !schema.pattern || new RegExp(schema.pattern, "u").test(value);
-    }
+    case "string": return typeof value === "string" && value.length >= (schema.minLength ?? 0) && value.length <= (schema.maxLength ?? 8192);
     case "boolean": return typeof value === "boolean";
     case "integer":
     case "number": return Number.isFinite(value) && (type !== "integer" || Number.isInteger(value))

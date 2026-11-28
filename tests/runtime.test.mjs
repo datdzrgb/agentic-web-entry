@@ -110,6 +110,7 @@ test("matching is mechanical and fail-closed for quantity, cutoff and transport"
   assert.equal(evaluate(record, { ...lot, arrival: "20:00" }).match, false);
   assert.equal(evaluate(record, { ...lot, cold: false }).checks[0].ok, false);
   assert.equal(validAgainst({ x: "bad" }, { type: "object", properties: { x: { type: "string", pattern: "^good$" } } }), false);
+  assert.equal(validAgainst({ x: "good" }, { type: "object", properties: { x: { type: "string", pattern: "^good$" } } }), false);
 });
 
 test("MCP handshake, session, discovery, validated call, and streamed result run without credentials", async () => {
