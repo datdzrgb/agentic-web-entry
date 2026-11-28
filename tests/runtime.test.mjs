@@ -81,6 +81,14 @@ test("explicit one-run approval is scoped to public artifacts and expires on the
   assert.match(denied.warnings[0], /Permission declined/);
 });
 
+test("zero-argument delegates receive no undeclared inquiry field", async () => {
+  const graph = structuredClone(network);
+  const peer = structuredClone(peerGraph);
+  graph.tools[1].function.parameters = peer.tools[0].function.parameters = { type: "object", additionalProperties: false };
+  const { run } = fixture({ graph, partnerGraph: peer });
+  assert.equal((await run()).results.length, 3);
+});
+
 test("closed origin and an exact-name mismatch never silently substitute a partner", async () => {
   const closed = fixture({ manifestData: { ...manifest, peer_policy: { mode: "closed" } } });
   assert.match((await closed.run()).warnings[0], /Origin blocked/);

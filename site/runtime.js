@@ -6,6 +6,9 @@ const identifier = /^[a-z][a-z0-9_]{0,63}$/;
 const agentIdentifier = /^[a-z][a-z0-9_-]{0,63}$/i;
 const object = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const has = (obj, key) => Object.hasOwn(obj ?? {}, key);
+const inputOf = (agent, input) => Object.fromEntries(
+  Object.entries(input).filter(([key]) => has(agent?.function?.parameters?.properties, key))
+);
 const readOnly = new Set(["category", "quantity", "hours", "transport"]);
 const schemaKeys = new Set(["$schema", "type", "title", "description", "default", "examples",
   "enum", "const", "properties", "required", "additionalProperties", "items", "maxItems", "minItems",
@@ -212,7 +215,7 @@ export class BrowserRuntime {
     }
     for (const tool of agent.tools) {
       if (typeof tool === "string" && site.agents.has(tool)) {
-        out.push(...await this.invoke(site, tool, input, turn, [...chain, key]));
+        out.push(...await this.invoke(site, tool, inputOf(site.agents.get(tool), input), turn, [...chain, key]));
         continue;
       }
       try {
@@ -229,7 +232,8 @@ export class BrowserRuntime {
         const targetKey = target.href;
         if ([...chain, key].some((visited) => visited.startsWith(targetKey + "#"))) throw new Error("Composition cycle stopped");
         const peer = await this.load(target, turn, site);
-        out.push(...await this.invoke(peer, peer.front, { inquiry: "Return your published receiving rules." }, turn, [...chain, key]));
+        const request = inputOf(peer.agents.get(peer.front), { inquiry: "Return your published receiving rules." });
+        out.push(...await this.invoke(peer, peer.front, request, turn, [...chain, key]));
       } catch (error) {
         signal.throwIfAborted();
         turn.errors.push(error.message);
