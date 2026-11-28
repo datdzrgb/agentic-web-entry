@@ -1,4 +1,5 @@
 import { McpClient } from "./mcp.js";
+import { readJsonLimited } from "./http.js";
 
 const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const identifier = /^[a-z][a-z0-9_]{0,63}$/;
@@ -173,9 +174,7 @@ export class BrowserRuntime {
   async json(url, site, purpose, turn) {
     const response = await this.request(url, site, purpose, turn);
     if (!response.ok) throw new Error(purpose + ": HTTP " + response.status);
-    const body = await response.text();
-    if (body.length > 160000) throw new Error("Agent artifact too large");
-    return JSON.parse(body);
+    return readJsonLimited(response, 160000);
   }
 
   async load(url, turn, caller) {

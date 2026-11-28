@@ -1,3 +1,5 @@
+import { readJsonLimited } from "./http.js";
+
 const VERSION = "2025-06-18";
 
 async function result(response, id) {
@@ -10,7 +12,7 @@ async function result(response, id) {
     return message.result;
   };
   if (!response.headers.get("content-type")?.includes("text/event-stream")) {
-    const value = check(await response.json());
+    const value = check(await readJsonLimited(response, 262144));
     if (value === undefined) throw new Error("MCP response ID mismatch");
     return value;
   }

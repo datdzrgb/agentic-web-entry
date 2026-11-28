@@ -3,6 +3,20 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { BrowserRuntime, evaluate, validAgainst, validateNetwork } from "../site/runtime.js";
 import { BrowserInference } from "../site/inference.js";
+import { readJsonLimited } from "../site/http.js";
+
+test("streamed JSON enforces a byte cap before buffering a full response", async () => {
+  const encoder = new TextEncoder();
+  const chunk = encoder.encode('"ééé');
+  let canceled = false;
+  const response = new Response(new ReadableStream({
+    pull(controller) { controller.enqueue(chunk); },
+    cancel() { canceled = true; }
+  }));
+  await assert.rejects(readJsonLimited(response, 6), /exceeds 6 bytes/);
+  assert.equal(canceled, true);
+  assert.equal(await readJsonLimited(new Response('"é"'), 4), "é");
+});
 
 const base = "https://relay.example/entry/";
 const peer = "https://fridge.example/policies/";
