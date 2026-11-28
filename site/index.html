@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Compare your surplus food lot with published receiving policies before heading out.">
+  <title>Surplus Relay — Food donation handoffs</title>
+  <link rel="icon" href="./relay.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="top"><div class="shell top-inner">
+    <a class="brand" href="./"><img src="./relay.svg" alt="" width="36" height="36"><span>Surplus<span class="brand-accent">Relay</span></span></a>
+    <nav aria-label="Application"><a href="#planner">Planner</a><a href="#evidence">Evidence</a></nav>
+    <span class="status"><i></i> Runs in your browser</span>
+  </div></header>
+  <main class="shell">
+    <section class="hero">
+      <div class="hero-copy"><p class="eyebrow"><span></span> FIELD DESK / FOOD RESCUE</p>
+      <h1>Find a home<br>for <em>surplus food.</em></h1>
+      <p class="lede">Compare a donation against the receiving rules published by local pantries and an independent partner. Know why it fits before you drive.</p>
+      <div class="hero-tags"><span>◉ Policy-backed matches</span><span>⌘ No account or key</span></div></div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="art-side">HANDOFF MAP <b>01 / 03</b></div>
+        <svg role="presentation" viewBox="0 0 400 190" fill="none">
+          <defs><pattern id="grid" width="15" height="15" patternUnits="userSpaceOnUse"><path d="M 15 0 L 0 0 0 15" stroke="#4a694c" stroke-opacity=".55"/></pattern></defs>
+          <rect x="9" y="6" width="382" height="168" rx="8" fill="url(#grid)"/>
+          <path d="M 52 133 H130 Q144 133 144 118 V65 Q144 51 160 51 H306" stroke="#b7d262" stroke-width="2.5" stroke-dasharray="4 7"/>
+          <path d="M 145 117 H239 Q254 117 254 132 H333" stroke="#78967a" stroke-width="2" stroke-dasharray="4 7"/>
+          <circle cx="52" cy="133" r="25" fill="#3f5b41" stroke="#739374"/><circle cx="52" cy="133" r="10" fill="#d7ef88"/>
+          <circle cx="307" cy="51" r="31" fill="#405b3d" stroke="#89a65e"/><circle cx="307" cy="51" r="21" fill="#d7ef88"/>
+          <path d="m298 51 6 6 12-13" stroke="#27452b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="318" y="117" width="30" height="30" rx="8" fill="#46654b" stroke="#78967a"/><path d="M328 132h10m-5-5v10" stroke="#a5c19e" stroke-width="2" stroke-linecap="round"/>
+          <text x="80" y="153" fill="#d9e6d2" font-family="monospace" font-size="10">DONOR LOT</text>
+          <text x="229" y="96" fill="#d7ef88" font-family="monospace" font-size="10">POLICY MATCH</text>
+        </svg>
+        <div class="art-side bottom-label"><span><i></i> LOCAL &amp; PEER SOURCES</span><b>DEMO NETWORK</b></div>
+      </div>
+    </section>
+
+    <section id="planner" class="workspace" aria-label="Donation planner">
+      <article class="panel planner">
+        <div class="section-id">01 / DONOR LOT</div><h2>What’s on hand?</h2>
+        <p class="muted intro">Try an example or enter your own lot.</p>
+        <div class="presets" aria-label="Example donations">
+          <button type="button" data-preset="evening" aria-pressed="true">Evening surplus</button>
+          <button type="button" data-preset="produce" aria-pressed="false">Market produce</button>
+          <button type="button" data-preset="cooler" aria-pressed="false">No cooler</button>
+        </div>
+        <form id="lot-form">
+          <label>Donation type<select id="category"><option value="chilled">Chilled prepared food</option><option value="produce">Fresh produce</option><option value="dry">Shelf-stable goods</option></select></label>
+          <div class="field-pair">
+            <label>Portions<input id="quantity" type="number" min="1" max="10000" value="36" required></label>
+            <label>Arrival time<input id="arrival" type="time" value="18:30" required></label>
+          </div>
+          <label class="check"><input id="cold" type="checkbox" checked> Cold transport available</label>
+          <label>What matters most? <span class="optional">Optional</span><input id="inquiry" placeholder="e.g. Who is still open by then?" maxlength="280"></label>
+          <button class="primary" id="run" type="submit">Find receiving matches <span>↗</span></button>
+          <label class="check mode"><input id="instant" type="checkbox"> Skip model download for instant rules</label>
+          <p class="hint">Browser AI downloads model files once, chooses tools, and sorts evidence. Receiving rules decide matches.</p>
+        </form>
+      </article>
+
+      <article id="evidence" class="panel evidence">
+        <div class="evidence-head"><div><div class="section-id">02 / RECEIVING EVIDENCE</div><h2>Handoff desk</h2></div><span class="chip" id="mode">READY TO CHECK</span></div>
+        <div id="progress" role="status" class="sr-only"></div>
+        <div id="results" class="results">
+          <div class="empty"><div class="empty-mark" aria-hidden="true">⇆</div><h3>Ready for your lot</h3><p>Run a match to see each receiving policy, its source, and any blockers. Nothing is booked or sent.</p></div>
+        </div>
+        <details id="audit"><summary>View agent activity <span id="audit-count">0 events</span></summary><ol id="trace"></ol></details>
+      </article>
+    </section>
+    <footer><p><strong>Surplus Relay</strong> · Fictional partner policies for demonstration only; confirm requirements directly before transporting a donation.</p><a href="./agent-manifest.json">Agent manifest ↗</a></footer>
+  </main>
+  <dialog id="consent" aria-labelledby="consent-title">
+    <div class="section-id">OPEN AGENTIC WEB / PERMISSION</div>
+    <h2 id="consent-title">Contact partner?</h2>
+    <p id="consent-purpose"></p>
+    <code id="consent-origin"></code>
+    <p class="muted">Only the public artifact or approved tool request is fetched. Your donation details and priority question are not sent to this partner.</p>
+    <label class="check mode" id="remember-option"><input id="remember-consent" type="checkbox"> Allow public policy reads from this origin for this run</label>
+    <div class="dialog-buttons"><button id="decline" class="secondary">Don’t allow</button><button id="approve" class="primary">Allow this request ↗</button></div>
+  </dialog>
+</body>
+</html>

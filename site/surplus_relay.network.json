@@ -1,0 +1,20 @@
+{
+  "metadata": { "name": "surplus_relay", "description": "An evidence-based food donation handoff planner." },
+  "llm_config": { "model_name": "HuggingFaceTB/SmolLM2-135M-Instruct" },
+  "link_slots": { "partner_policy": { "description": "Read an independent receiving policy." } },
+  "tools": [
+    {
+      "name": "coordinator",
+      "function": { "description": "Compare receiving policies for a proposed food donation.", "parameters": { "type": "object", "properties": { "inquiry": { "type": "string", "maxLength": 280 } }, "required": ["inquiry"], "additionalProperties": false } },
+      "instructions": "Ask the receiving specialist for current records. Compare them with the donor's lot. Never imply that a suggested match is a reservation.",
+      "tools": ["receiving_specialist"]
+    },
+    {
+      "name": "receiving_specialist",
+      "function": { "description": "Retrieve published pantry and partner policies.", "parameters": { "type": "object", "properties": { "inquiry": { "type": "string", "maxLength": 280 } }, "required": ["inquiry"], "additionalProperties": false } },
+      "instructions": "Check both the local receiving records and independent partner policy. If the request concerns evening hours or chilled transport, try the partner policy first. Separate verified facts from unknowns.",
+      "tools": ["partner_policy"],
+      "site_actions": ["get_receiving_records"]
+    }
+  ]
+}
