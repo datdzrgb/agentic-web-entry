@@ -7,7 +7,7 @@ async function load(model) {
   const revision = "12fd25f77366fa6b3b4b768ec3050bf629380bac";
   return Promise.all([
     AutoTokenizer.from_pretrained(model, { revision }),
-    AutoModelForCausalLM.from_pretrained(model, { revision, device: "wasm", dtype: "q4" })
+    AutoModelForCausalLM.from_pretrained(model, { revision, device: "wasm", dtype: "q8" })
   ]);
 }
 
