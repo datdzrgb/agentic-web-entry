@@ -5,20 +5,21 @@ export const criteria = {
   transport: { label: "Transport", meaning: "cold transportation, insulated cooler and delivery equipment", words: /cold|cooler|chill|transport|vehicle|ice/ }
 };
 
+export const browserModel = "HuggingFaceTB/SmolLM2-135M-Instruct";
+
+export function ruleFocus(question) {
+  return Object.keys(criteria).find((key) => criteria[key].words.test(question.toLowerCase())) ?? "category";
+}
+
 export class BrowserInference {
-  constructor({ model, timeout = 16000, worker = () => new Worker(new URL("./inference.worker.js", import.meta.url), { type: "module" }) }) {
+  constructor({ model = browserModel, timeout = 30000, worker = () => new Worker(new URL("./inference.worker.js", import.meta.url), { type: "module" }) } = {}) {
     this.model = model;
     this.timeout = timeout;
     this.worker = worker;
   }
 
-  async rank(question, instant = false, signal, model = this.model, onScore = () => {}) {
-    const keys = Object.keys(criteria);
-    const fallback = () => ({
-      focus: keys.find((key) => criteria[key].words.test(question.toLowerCase())) ?? "category",
-      mode: instant ? "Instant rules" : "Rules fallback"
-    });
-    if (instant || signal?.aborted || model !== this.model) return fallback();
+  async choose({ instructions, inquiry, observations, choices, signal, model, onScore = () => {} }) {
+    if (signal?.aborted || model !== this.model || !choices.length || choices.length > 20) return null;
     let worker;
     let timer;
     let onAbort;
@@ -32,20 +33,20 @@ export class BrowserInference {
         worker.onmessage = ({ data }) => {
           if (data.error) reject(new Error(data.error));
           else if (data.done) resolve(streamed);
-          else if (Number.isFinite(data.score) && Number.isInteger(data.index) && data.index === streamed.length && data.index < keys.length) {
+          else if (Number.isFinite(data.score) && Number.isInteger(data.index) && data.index === streamed.length && data.index < choices.length) {
             streamed.push(data.score);
-            onScore("Scored " + criteria[keys[data.index]].label.toLowerCase());
+            onScore(choices[data.index].label);
           } else reject(new Error("Invalid score stream"));
         };
         worker.onerror = reject;
-        worker.postMessage({ prompt: question, labels: keys.map((key) => criteria[key].meaning), model: this.model });
+        worker.postMessage({ instructions, inquiry, observations, choices: choices.map(({ label, description }) => ({ label, description })), model: this.model });
       });
-      if (!Array.isArray(scores) || scores.length !== keys.length || !scores.every(Number.isFinite)) throw new Error("Invalid scores");
-      return { focus: keys[scores.indexOf(Math.max(...scores))], mode: "Browser AI" };
+      if (scores.length !== choices.length) throw new Error("Invalid scores");
+      return scores.indexOf(Math.max(...scores));
     } catch {
       worker?.terminate();
       this.instance = undefined;
-      return fallback();
+      return null;
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);

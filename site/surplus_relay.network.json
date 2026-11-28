@@ -1,6 +1,6 @@
 {
   "metadata": { "name": "surplus_relay", "description": "An evidence-based food donation handoff planner." },
-  "llm_config": { "model_name": "Xenova/all-MiniLM-L6-v2" },
+  "llm_config": { "model_name": "HuggingFaceTB/SmolLM2-135M-Instruct" },
   "link_slots": { "partner_policy": { "description": "Read an independent receiving policy." } },
   "tools": [
     {
@@ -12,7 +12,7 @@
     {
       "name": "receiving_specialist",
       "function": { "description": "Retrieve published pantry and partner policies.", "parameters": { "type": "object", "properties": { "inquiry": { "type": "string", "maxLength": 280 } }, "required": ["inquiry"], "additionalProperties": false } },
-      "instructions": "Read the local receiving records and, if permitted, load the independent partner policy. Separate verified facts from unknowns.",
+      "instructions": "Check both the local receiving records and independent partner policy. If the request concerns evening hours or chilled transport, try the partner policy first. Separate verified facts from unknowns.",
       "tools": ["partner_policy"],
       "site_actions": ["get_receiving_records"]
     }

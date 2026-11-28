@@ -8,8 +8,7 @@ const presets = {
   produce: ["produce", 40, "17:30", false, "Can they take all 40 portions?"],
   cooler: ["chilled", 36, "18:30", false, "Does the receiver need a cooler?"]
 };
-const model = "Xenova/all-MiniLM-L6-v2";
-const router = new BrowserInference({ model });
+const router = new BrowserInference();
 const trace = byId("trace");
 const dialog = byId("consent");
 const mode = byId("mode");

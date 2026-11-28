@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { BrowserRuntime, evaluate, validAgainst, validateNetwork } from "../site/runtime.js";
-import { BrowserInference } from "../site/inference.js";
+import { BrowserInference, ruleFocus } from "../site/inference.js";
 import { readJsonLimited } from "../site/http.js";
 
 test("streamed JSON enforces a byte cap before buffering a full response", async () => {
@@ -30,7 +30,7 @@ links.networks.surplus_relay.partner_policy = peer + "receiving_policy";
 const lot = { category: "chilled", quantity: 36, arrival: "18:30", cold: true };
 
 function fixture({ confirm = () => true, graph = network, partnerManifest = peerManifest, partnerGraph = peerGraph,
-  manifestData = manifest, onRequest, limits } = {}) {
+  manifestData = manifest, onRequest, limits, pick = ({ choices }) => choices[0].label === "Donation type" ? 3 : 0 } = {}) {
   const calls = [];
   const events = [];
   const rankings = [];
@@ -41,7 +41,7 @@ function fixture({ confirm = () => true, graph = network, partnerManifest = peer
   ]);
   const runtime = new BrowserRuntime({
     base, limits, confirm, trace: (...record) => events.push(record),
-    router: { rank: async (...args) => { rankings.push(args); return { focus: "transport", mode: "Fixture" }; } },
+    router: { choose: async (step) => { rankings.push(step); return pick(step); } },
     fetcher: async (url, options) => {
       calls.push({ url: url.href, options });
       return (await onRequest?.(url, options)) ?? (ops.has(url.href) ? Response.json(ops.get(url.href)) : new Response("", { status: 404 }));
@@ -65,7 +65,7 @@ test("published graphs run locally including a consented exact peer, with caller
   assert.equal(output.results[0].checks[0].key, "transport");
   assert.equal(dialogs.length, 3);
   assert.ok(dialogs.every((request) => request.origin === "https://fridge.example"));
-  assert.equal(rankings[0][3], manifest.llm_router.model);
+  assert.ok(rankings.every(({ model }) => model === manifest.llm_router.model));
   assert.deepEqual(events.filter(([type]) => type === "agent").map(([, text]) => text.split(" · ")[0]), ["coordinator", "receiving specialist", "intake desk"]);
   assert.ok(calls.filter(({ url }) => url.startsWith(peer)).every(({ options }) => options.credentials === "omit"
     && options.headers === undefined && options.body === undefined && options.redirect === "error"));
@@ -98,7 +98,7 @@ test("closed origin and an exact-name mismatch never silently substitute a partn
   assert.equal(missing.calls.filter(({ url }) => url.startsWith(peer)).length, 1);
 });
 
-test("malformed graphs, cycles, and execution over budget stop visibly before inference", async () => {
+test("malformed graphs, cycles, and execution over budget stop visibly", async () => {
   const graph = structuredClone(network);
   graph.tools[0].tools[0] = graph.tools[1].name = "receiving-specialist";
   assert.equal(validateNetwork(graph, manifest.networks[0], links.networks.surplus_relay).size, 2);
@@ -107,10 +107,22 @@ test("malformed graphs, cycles, and execution over budget stop visibly before in
   graph.tools[1].tools = ["coordinator"];
   const cycled = fixture({ graph });
   await assert.rejects(cycled.run(), /cycle/);
-  assert.equal(cycled.rankings.length, 0);
+  assert.equal(cycled.rankings.length, 2);
   const budget = fixture({ limits: { agents: 1 } });
   await assert.rejects(budget.run(), /Agent execution budget exceeded/);
-  assert.equal(budget.rankings.length, 0);
+  assert.equal(budget.rankings.length, 1);
+});
+
+test("model receives instructions and observations and chooses which declared tool runs next", async () => {
+  const { run, events, rankings } = fixture({
+    pick: ({ choices }) => choices.findIndex((choice) => choice.label === "partner_policy") === 1 ? 1 : 0
+  });
+  assert.equal((await run()).mode, "Browser AI");
+  const modelChoices = events.filter(([kind]) => kind === "model").map(([, label]) => label);
+  assert.ok(modelChoices.indexOf("Selected partner_policy") < modelChoices.indexOf("Selected get_receiving_records"));
+  const specialistSteps = rankings.filter(({ instructions }) => instructions.includes("chilled transport"));
+  assert.equal(specialistSteps.length, 2);
+  assert.deepEqual(specialistSteps[1].observations, ["partner_policy returned 1 policy records"]);
 });
 
 test("matching is mechanical and fail-closed for quantity, cutoff and transport", () => {
@@ -172,10 +184,17 @@ test("browser model scores set focus; unavailable worker times out to determinis
   } };
   const model = new BrowserInference({ model: "demo", worker: () => worker });
   const streamed = [];
-  assert.deepEqual(await model.rank("Who is still open?", false, undefined, "demo", (value) => streamed.push(value)), { focus: "hours", mode: "Browser AI" });
+  const step = { model: "demo", instructions: "Pick evidence", inquiry: "Who is still open?", observations: [],
+    choices: [{ label: "type" }, { label: "quantity" }, { label: "hours" }, { label: "transport" }],
+    onScore: (value) => streamed.push(value) };
+  assert.equal(await model.choose(step), 2);
   assert.equal(streamed.length, 4);
   let stopped = false;
   const offline = new BrowserInference({ model: "demo", timeout: 5, worker: () => ({ postMessage() {}, terminate() { stopped = true; } }) });
-  assert.deepEqual(await offline.rank("Do I need a cooler?"), { focus: "transport", mode: "Rules fallback" });
+  assert.equal(await offline.choose(step), null);
+  assert.equal(ruleFocus("Do I need a cooler?"), "transport");
   assert.equal(stopped, true);
+  const { run, rankings } = fixture({ pick: () => null });
+  assert.equal((await run()).mode, "Rules fallback");
+  assert.equal(rankings.length, 1);
 });

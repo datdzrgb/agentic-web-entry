@@ -1,5 +1,6 @@
 import { McpClient } from "./mcp.js";
 import { readJsonLimited } from "./http.js";
+import { criteria, ruleFocus } from "./inference.js";
 
 const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const identifier = /^[a-z][a-z0-9_]{0,63}$/;
@@ -9,7 +10,6 @@ const has = (obj, key) => Object.hasOwn(obj ?? {}, key);
 const inputOf = (agent, input) => Object.fromEntries(
   Object.entries(input).filter(([key]) => has(agent?.function?.parameters?.properties, key))
 );
-const readOnly = new Set(["category", "quantity", "hours", "transport"]);
 const schemaKeys = new Set(["$schema", "type", "title", "description", "default", "examples",
   "enum", "const", "properties", "required", "additionalProperties", "items", "maxItems", "minItems",
   "maxLength", "minLength", "minimum", "maximum"]);
@@ -110,7 +110,7 @@ export class BrowserRuntime {
     this.confirm = confirm;
     this.trace = trace;
     this.fetcher = fetcher;
-    this.limits = { depth: 6, agents: 12, requests: 18, ms: 60000, ...limits };
+    this.limits = { depth: 6, agents: 12, requests: 18, decisions: 24, ms: 75000, ...limits };
     this.actions = new Map();
   }
 
@@ -125,20 +125,40 @@ export class BrowserRuntime {
       !timePattern.test(lot.arrival) || typeof lot.cold !== "boolean") throw new Error("Enter a valid donation lot.");
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new Error("Execution time budget expired")), this.limits.ms);
-    const turn = { controller, requests: 0, invocations: 0, errors: [], trustedArtifacts: new Set(), partner };
+    const turn = { controller, requests: 0, invocations: 0, decisions: 0, errors: [], trustedArtifacts: new Set(), partner, instant };
     try {
       const root = await this.load(new URL(network, this.base), turn);
+      turn.model = root.model;
       this.trace("router", "Browser inference · model or deterministic rules");
       const output = await this.invoke(root, root.front, { inquiry }, turn, []);
-      const ranking = await this.router.rank(inquiry, instant, controller.signal, root.model, (label) => this.trace("model", label));
+      const focusKeys = Object.keys(criteria);
+      const priority = await this.decide(turn, "Choose which evidence best answers the donor's priority question.", inquiry, [],
+        focusKeys.map((key) => ({ label: criteria[key].label, description: criteria[key].meaning })));
       controller.signal.throwIfAborted();
-      const focus = readOnly.has(ranking.focus) ? ranking.focus : "category";
+      const focus = focusKeys[priority] ?? ruleFocus(inquiry);
       return { results: output.map((record) => evaluate(record, lot, focus)).sort((a, b) => Number(b.match) - Number(a.match)),
-        mode: ranking.mode, focus, warnings: turn.errors };
+        mode: instant ? "Instant rules" : turn.modelFailed ? "Rules fallback" : "Browser AI", focus, warnings: turn.errors };
     } finally {
       clearTimeout(timer);
       controller.abort();
     }
+  }
+
+  async decide(turn, instructions, inquiry, observations, choices) {
+    const signal = turn.controller.signal;
+    signal.throwIfAborted();
+    if (++turn.decisions > this.limits.decisions) throw new Error("Model decision budget exceeded");
+    if (turn.instant || turn.modelFailed) return null;
+    const selected = await this.router.choose({ instructions, inquiry, observations: observations.slice(), choices,
+      signal, model: turn.model });
+    signal.throwIfAborted();
+    if (!Number.isInteger(selected) || !choices[selected]) {
+      turn.modelFailed = true;
+      this.trace("model", "Browser model unavailable; continuing with deterministic rules");
+      return null;
+    }
+    this.trace("model", "Selected " + choices[selected].label);
+    return selected;
   }
 
   async approval(info, turn) {
@@ -208,36 +228,59 @@ export class BrowserRuntime {
     if (!agent || !validAgainst(input, agent.function.parameters)) throw new Error("Invalid agent arguments: " + name);
     this.trace("agent", name.replaceAll("_", " ") + " · " + site.name);
     const out = agent.relay_records === undefined ? [] : recordsOf(agent.relay_records).map((r) => ({ ...r, source: site.id, independent: site.base.origin !== this.base.origin }));
-    for (const action of agent.site_actions ?? []) {
-      if (site.base.href !== this.base.href) throw new Error("Peer site actions are not enabled");
-      const value = await this.callAction(action, {}, turn);
-      if (action === "get_receiving_records") out.push(...recordsOf(value).map((r) => ({ ...r, source: this.base.href, independent: false })));
-    }
+    const pending = (agent.site_actions ?? []).map((action) => ({
+      label: action,
+      description: this.actions.get(action)?.description ?? "Page action",
+      run: async () => {
+        if (site.base.href !== this.base.href) throw new Error("Peer site actions are not enabled");
+        const value = await this.callAction(action, {}, turn);
+        return action === "get_receiving_records" ?
+          recordsOf(value).map((r) => ({ ...r, source: this.base.href, independent: false })) : [];
+      }
+    }));
     for (const tool of agent.tools) {
       if (typeof tool === "string" && site.agents.has(tool)) {
-        out.push(...await this.invoke(site, tool, inputOf(site.agents.get(tool), input), turn, [...chain, key]));
+        const child = site.agents.get(tool);
+        pending.push({ label: tool, description: child.function.description,
+          run: () => this.invoke(site, tool, inputOf(child, input), turn, [...chain, key]) });
         continue;
       }
-      try {
-        if (object(tool)) {
+      if (object(tool)) {
+        pending.push({ label: tool.tools.join(", "), description: "Read structured policy records through MCP.", soft: true, run: async () => {
           const endpoint = address(tool.url, site.base);
+          const records = [];
           for (const approvedTool of tool.tools) {
             const data = await this.callMcp(endpoint, approvedTool, {}, site, turn);
-            out.push(...recordsOf(data?.records ?? data).map((r) => ({ ...r, source: endpoint.href, sourceType: "mcp", independent: endpoint.origin !== this.base.origin })));
+            records.push(...recordsOf(data?.records ?? data).map((r) => ({ ...r, source: endpoint.href, sourceType: "mcp", independent: endpoint.origin !== this.base.origin })));
           }
-          continue;
-        }
+          return records;
+        } });
+        continue;
+      }
+      pending.push({ label: tool, description: "Load and run the independently published peer policy agent.", soft: true, run: async () => {
         const primary = site.base.href === this.base.href;
         const target = address(primary && tool === "partner_policy" && turn.partner ? turn.partner : has(site.links, tool) ? site.links[tool] : tool, site.base);
         const targetKey = target.href;
         if ([...chain, key].some((visited) => visited.startsWith(targetKey + "#"))) throw new Error("Composition cycle stopped");
         const peer = await this.load(target, turn, site);
         const request = inputOf(peer.agents.get(peer.front), { inquiry: "Return your published receiving rules." });
-        out.push(...await this.invoke(peer, peer.front, request, turn, [...chain, key]));
+        return this.invoke(peer, peer.front, request, turn, [...chain, key]);
+      } });
+    }
+    const observations = [];
+    while (pending.length) {
+      const i = await this.decide(turn, agent.instructions, input.inquiry ?? "Read receiving policy.", observations, pending);
+      const [tool] = pending.splice(i ?? 0, 1);
+      try {
+        const data = await tool.run();
+        out.push(...data);
+        observations.push(tool.label + " returned " + data.length + " policy records");
       } catch (error) {
         signal.throwIfAborted();
+        if (!tool.soft) throw error;
         turn.errors.push(error.message);
         this.trace("error", error.message);
+        observations.push(tool.label + " did not return policy records");
       }
     }
     return out;

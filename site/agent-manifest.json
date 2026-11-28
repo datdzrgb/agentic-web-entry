@@ -8,7 +8,7 @@
       "description": "Compare a surplus lot with published receiving policies."
     }
   ],
-  "llm_router": { "base_url": "https://huggingface.co/Xenova/all-MiniLM-L6-v2", "kind": "browser-embedding", "model": "Xenova/all-MiniLM-L6-v2" },
+  "llm_router": { "base_url": "https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct", "kind": "browser-causal-lm", "model": "HuggingFaceTB/SmolLM2-135M-Instruct" },
   "peer_policy": { "mode": "open", "deny_origins": [] },
   "linking": { "protocol": "nsdeploy-link/v1", "exports": [{ "network": "surplus_relay", "front_man": "coordinator", "url": "surplus_relay" }] },
   "deployment": { "mode": "static", "self_contained_runtime": true }
