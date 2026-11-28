@@ -216,9 +216,10 @@ export class BrowserRuntime {
       }
       try {
         if (object(tool)) {
+          const endpoint = address(tool.url, site.base);
           for (const approvedTool of tool.tools) {
-            const data = await this.callMcp(tool.url, approvedTool, {}, site, turn);
-            out.push(...recordsOf(data?.records ?? data).map((r) => ({ ...r, source: tool.url, independent: true })));
+            const data = await this.callMcp(endpoint, approvedTool, {}, site, turn);
+            out.push(...recordsOf(data?.records ?? data).map((r) => ({ ...r, source: endpoint.href, sourceType: "mcp", independent: endpoint.origin !== this.base.origin })));
           }
           continue;
         }
