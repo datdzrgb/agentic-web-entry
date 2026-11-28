@@ -30,7 +30,7 @@ const evaluate = async (expression) => {
   if (response.exceptionDetails) throw new Error(response.exceptionDetails.text);
   return response.result.value;
 };
-const until = async (expression, time = 24000) => {
+const until = async (expression, time = 45000) => {
   const end = Date.now() + time;
   while (Date.now() < end) {
     if (await evaluate(expression)) return;
@@ -57,7 +57,7 @@ try {
   await command("Page.enable");
   await command("Network.enable");
   await command("Runtime.enable");
-  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1024, deviceScaleFactor: 1, mobile: false });
+  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1120, deviceScaleFactor: 1, mobile: false });
   await command("Page.navigate", { url: "http://127.0.0.1:4173/" });
   await until("document.querySelector('#inquiry')?.value.includes('still open')");
   await screenshot("01-planner");
@@ -71,9 +71,15 @@ try {
   assert.match(mode, /^(BROWSER AI|RULES FALLBACK)$/);
   assert.match(await evaluate("document.querySelector('.match').innerText"), /Harbor Community Fridge[\s\S]*Independent peer/);
   assert.equal(await evaluate("document.querySelectorAll('.match').length"), 1);
+  assert.match(await evaluate("document.querySelector('.result-summary').innerText"), /Focus: Receiving window/);
   await evaluate("document.querySelector('#audit').open = true");
+  const activity = await evaluate("document.querySelector('#trace').innerText");
+  assert.match(activity, /MCP\s+tools\/list/);
+  assert.match(activity, /MCP\s+tools\/call/);
+  if (mode === "BROWSER AI") assert.match(activity, /MODEL\s+Selected read_receiving_policy/);
+  await evaluate("const trace = document.querySelector('#trace'); trace.scrollTop = trace.scrollHeight");
   await screenshot("03-policy-match");
-  console.log("Default run (" + mode + "): 1 of 3 policies matched, independent peer approved");
+  console.log("Default run (" + mode + "): 1 of 3 policies matched; independent peer, MCP discovery and call verified");
   await click('[data-preset="cooler"]');
   await click("#instant");
   await click("#run");

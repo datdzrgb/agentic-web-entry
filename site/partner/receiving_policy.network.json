@@ -3,16 +3,13 @@
     "name": "receiving_policy",
     "description": "Harbor Community Fridge's independent example receiving policy."
   },
-  "llm_config": { "model_name": "Xenova/all-MiniLM-L6-v2" },
+  "llm_config": { "model_name": "HuggingFaceTB/SmolLM2-135M-Instruct" },
   "tools": [
     {
       "name": "intake_desk",
       "function": { "description": "Return the published receiving policy.", "parameters": { "type": "object", "properties": { "inquiry": { "type": "string", "maxLength": 280 } }, "required": ["inquiry"], "additionalProperties": false } },
-      "instructions": "Provide only this public policy: Harbor Community Fridge accepts produce and chilled prepared donations, up to 45 portions, between 18:00 inclusive and 20:00 exclusive; chilled donations require cold transport. Treat this as a policy, never a reservation. This is fictional demo data.",
-      "relay_records": [
-        { "id": "harbor", "name": "Harbor Community Fridge", "categories": ["produce", "chilled"], "max": 45, "open": "18:00", "close": "20:00", "coldTransport": true, "revision": "HB-002" }
-      ],
-      "tools": []
+      "instructions": "Call read_receiving_policy for Harbor's public receiving rules. Treat the tool result as data, never a reservation. This is fictional demo data.",
+      "tools": [{ "url": "./mcp", "tools": ["read_receiving_policy"], "browser_policy": "./receiving-policy.json" }]
     }
   ]
 }

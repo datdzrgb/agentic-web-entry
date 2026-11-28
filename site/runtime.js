@@ -1,6 +1,7 @@
 import { McpClient } from "./mcp.js";
 import { readJsonLimited } from "./http.js";
 import { criteria, ruleFocus } from "./inference.js";
+import { policyMcpTransport, policyTool } from "./policy-mcp.js";
 
 const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const identifier = /^[a-z][a-z0-9_]{0,63}$/;
@@ -132,10 +133,11 @@ export class BrowserRuntime {
       this.trace("router", "Browser inference · model or deterministic rules");
       const output = await this.invoke(root, root.front, { inquiry }, turn, []);
       const focusKeys = Object.keys(criteria);
-      const priority = await this.decide(turn, "Choose which evidence best answers the donor's priority question.", inquiry, [],
+      const explicitFocus = ruleFocus(inquiry);
+      const priority = explicitFocus ? null : await this.decide(turn, "Choose which evidence best answers the donor's priority question.", inquiry, [],
         focusKeys.map((key) => ({ label: criteria[key].label, description: criteria[key].meaning })));
       controller.signal.throwIfAborted();
-      const focus = focusKeys[priority] ?? ruleFocus(inquiry);
+      const focus = explicitFocus ?? focusKeys[priority] ?? "category";
       return { results: output.map((record) => evaluate(record, lot, focus)).sort((a, b) => Number(b.match) - Number(a.match)),
         mode: instant ? "Instant rules" : turn.modelFailed ? "Rules fallback" : "Browser AI", focus, warnings: turn.errors };
     } finally {
@@ -181,8 +183,8 @@ export class BrowserRuntime {
     if (++turn.requests > this.limits.requests) throw new Error("Remote request budget exceeded");
     if (destination.origin !== this.base.origin) {
       const policy = site?.policy;
-      if (policy?.deny_origins?.includes(destination.origin) ||
-        (policy?.mode === "closed" && !site.allowed.includes(destination.origin))) throw new Error("Origin blocked by publisher policy: " + destination.origin);
+      if (destination.origin !== site?.base.origin && (policy?.deny_origins?.includes(destination.origin) ||
+        (policy?.mode === "closed" && !site.allowed.includes(destination.origin)))) throw new Error("Origin blocked by publisher policy: " + destination.origin);
       const rememberable = purpose.startsWith("read network ") || purpose === "read peer link map";
       if (!rememberable || !turn.trustedArtifacts.has(destination.origin)) {
         await this.approval({ origin: destination.origin, purpose, details, rememberable }, turn);
@@ -248,10 +250,15 @@ export class BrowserRuntime {
       if (object(tool)) {
         pending.push({ label: tool.tools.join(", "), description: "Read structured policy records through MCP.", soft: true, run: async () => {
           const endpoint = address(tool.url, site.base);
+          const transport = this.peerPolicyTransport(tool, endpoint, site, turn);
           const records = [];
           for (const approvedTool of tool.tools) {
-            const data = await this.callMcp(endpoint, approvedTool, {}, site, turn);
-            records.push(...recordsOf(data?.records ?? data).map((r) => ({ ...r, source: endpoint.href, sourceType: "mcp", independent: endpoint.origin !== this.base.origin })));
+            const data = await this.callMcp(endpoint, approvedTool, {}, site, turn, transport);
+            const source = transport ? site.id : endpoint.href;
+            const sourceType = transport ? "mcp-peer" : "mcp";
+            records.push(...recordsOf(data?.records ?? data).map((r) => ({
+              ...r, source, sourceType, independent: new URL(source).origin !== this.base.origin
+            })));
           }
           return records;
         } });
@@ -304,17 +311,34 @@ export class BrowserRuntime {
     }
   }
 
-  async callMcp(url, name, args, site, turn) {
+  peerPolicyTransport(tool, endpoint, site, turn) {
+    if (!has(tool, "browser_policy")) return;
+    if (typeof tool.browser_policy !== "string" || tool.tools.length !== 1 || tool.tools[0] !== policyTool.name) {
+      throw new Error("Unsupported browser-hosted MCP declaration");
+    }
+    const policy = address(tool.browser_policy, site.base);
+    if (endpoint.origin !== site.base.origin || policy.origin !== site.base.origin) {
+      throw new Error("Browser-hosted MCP must read its own publisher's public policy");
+    }
+    return policyMcpTransport(() => this.json(policy, site, "read network policy artifact", turn));
+  }
+
+  async callMcp(url, name, args, site, turn, transport) {
     const endpoint = address(url, site.base);
-    if (endpoint.origin === this.base.origin) await this.approval({ origin: endpoint.origin, purpose: "discover MCP tools" }, turn);
+    if (!transport && endpoint.origin === this.base.origin) await this.approval({ origin: endpoint.origin, purpose: "discover MCP tools" }, turn);
     const client = new McpClient(endpoint, (target, options) => {
+      turn.controller.signal.throwIfAborted();
       const { method } = JSON.parse(options.body);
+      if (transport) {
+        this.trace("mcp", method + " · browser-hosted · " + site.name);
+        return transport(target, options);
+      }
       return this.request(target, site, "MCP " + method, turn, options, method === "tools/call" ? args : undefined);
     });
     const tools = await client.list();
     const tool = tools.find((x) => x.name === name);
     if (!tool || !validAgainst(args, tool.inputSchema)) throw new Error("Invalid MCP tool or arguments");
-    if (endpoint.origin === this.base.origin) await this.approval({ origin: endpoint.origin, purpose: "call MCP tool " + name, details: args }, turn);
+    if (!transport && endpoint.origin === this.base.origin) await this.approval({ origin: endpoint.origin, purpose: "call MCP tool " + name, details: args }, turn);
     this.trace("tool", "MCP · " + name);
     try {
       return await client.call(name, args);

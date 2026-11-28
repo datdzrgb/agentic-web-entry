@@ -88,7 +88,8 @@ function render({ results: rows, warnings, mode: engine, focus }) {
     const head = element("div", "", "result-title");
     head.append(element("h3", record.name), element("span", record.match ? "✓ POLICY MATCH" : "NOT A MATCH", "badge"));
     const source = element("p", "", "result-source");
-    const sourceLink = element("a", record.sourceType === "mcp" ? "MCP policy" : record.independent ? "Independent peer" : record.id === "harbor" ? "Bundled partner" : "Local policy");
+    const sourceLink = element("a", record.sourceType === "mcp" ? "MCP policy" : record.sourceType === "mcp-peer" ?
+      (record.independent ? "Independent peer · MCP" : "Bundled partner · MCP") : record.independent ? "Independent peer" : "Local policy");
     sourceLink.href = record.sourceType === "mcp" ? record.source : record.source.endsWith("/") ?
       new URL("receiving-records.json", record.source) : new URL("agent-manifest.json", new URL(".", record.source));
     sourceLink.target = "_blank";

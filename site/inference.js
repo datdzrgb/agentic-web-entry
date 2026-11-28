@@ -8,7 +8,7 @@ export const criteria = {
 export const browserModel = "HuggingFaceTB/SmolLM2-135M-Instruct";
 
 export function ruleFocus(question) {
-  return Object.keys(criteria).find((key) => criteria[key].words.test(question.toLowerCase())) ?? "category";
+  return Object.keys(criteria).find((key) => criteria[key].words.test(question.toLowerCase()));
 }
 
 export class BrowserInference {

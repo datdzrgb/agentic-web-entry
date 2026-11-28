@@ -21,10 +21,10 @@ test("streamed JSON enforces a byte cap before buffering a full response", async
 const base = "https://relay.example/entry/";
 const peer = "https://fridge.example/policies/";
 const read = async (path) => JSON.parse(await readFile(new URL("../site/" + path, import.meta.url)));
-const [manifest, network, links, peerManifest, peerGraph, peerLinks, local] = await Promise.all([
+const [manifest, network, links, peerManifest, peerGraph, peerLinks, local, peerRecords] = await Promise.all([
   read("agent-manifest.json"), read("surplus_relay.network.json"), read("links.json"),
   read("partner/agent-manifest.json"), read("partner/receiving_policy.network.json"),
-  read("partner/links.json"), read("receiving-records.json")
+  read("partner/links.json"), read("receiving-records.json"), read("partner/receiving-policy.json")
 ]);
 links.networks.surplus_relay.partner_policy = peer + "receiving_policy";
 const lot = { category: "chilled", quantity: 36, arrival: "18:30", cold: true };
@@ -37,7 +37,8 @@ function fixture({ confirm = () => true, graph = network, partnerManifest = peer
   const ops = new Map([
     [base + "agent-manifest.json", manifestData], [base + "links.json", links],
     [base + "surplus_relay.network.json", graph], [peer + "agent-manifest.json", partnerManifest],
-    [peer + "receiving_policy.network.json", partnerGraph], [peer + "links.json", peerLinks]
+    [peer + "receiving_policy.network.json", partnerGraph], [peer + "links.json", peerLinks],
+    [peer + "receiving-policy.json", peerRecords]
   ]);
   const runtime = new BrowserRuntime({
     base, limits, confirm, trace: (...record) => events.push(record),
@@ -63,10 +64,13 @@ test("published graphs run locally including a consented exact peer, with caller
   assert.deepEqual(output.results.filter((r) => r.match).map((r) => r.id), ["harbor"]);
   assert.equal(output.results[0].independent, true);
   assert.equal(output.results[0].checks[0].key, "transport");
-  assert.equal(dialogs.length, 3);
+  assert.equal(dialogs.length, 4);
   assert.ok(dialogs.every((request) => request.origin === "https://fridge.example"));
   assert.ok(rankings.every(({ model }) => model === manifest.llm_router.model));
   assert.deepEqual(events.filter(([type]) => type === "agent").map(([, text]) => text.split(" · ")[0]), ["coordinator", "receiving specialist", "intake desk"]);
+  assert.deepEqual(events.filter(([type]) => type === "mcp").map(([, text]) => text.split(" · ")[0]),
+    ["initialize", "notifications/initialized", "tools/list", "tools/call"]);
+  assert.equal(output.results[0].sourceType, "mcp-peer");
   assert.ok(calls.filter(({ url }) => url.startsWith(peer)).every(({ options }) => options.credentials === "omit"
     && options.headers === undefined && options.body === undefined && options.redirect === "error"));
 });
@@ -107,7 +111,7 @@ test("malformed graphs, cycles, and execution over budget stop visibly", async (
   graph.tools[1].tools = ["coordinator"];
   const cycled = fixture({ graph });
   await assert.rejects(cycled.run(), /cycle/);
-  assert.equal(cycled.rankings.length, 2);
+  assert.equal(cycled.rankings.length, 3);
   const budget = fixture({ limits: { agents: 1 } });
   await assert.rejects(budget.run(), /Agent execution budget exceeded/);
   assert.equal(budget.rankings.length, 1);
@@ -126,7 +130,7 @@ test("model receives instructions and observations and chooses which declared to
 });
 
 test("matching is mechanical and fail-closed for quantity, cutoff and transport", () => {
-  const record = peerGraph.tools[0].relay_records[0];
+  const record = peerRecords[0];
   assert.equal(evaluate(record, lot).match, true);
   assert.equal(evaluate(record, { ...lot, quantity: 46 }).match, false);
   assert.equal(evaluate(record, { ...lot, arrival: "20:00" }).match, false);
@@ -136,12 +140,12 @@ test("matching is mechanical and fail-closed for quantity, cutoff and transport"
 });
 
 test("MCP handshake, session, discovery, validated call, and streamed result run without credentials", async () => {
-  const graph = structuredClone(network);
-  graph.tools[1].tools = [{ url: "https://mcp.example/mcp", tools: ["receiving_records"] }];
+  const remote = structuredClone(peerGraph);
+  remote.tools[0].tools = [{ url: "./mcp", tools: ["receiving_records"] }];
   const requests = [];
   const confirmations = [];
-  const { run } = fixture({ graph, confirm: (entry) => confirmations.push(entry) && true, onRequest: (url, options) => {
-    if (url.hostname !== "mcp.example") return;
+  const { run } = fixture({ partnerGraph: remote, confirm: (entry) => confirmations.push(entry) && true, onRequest: (url, options) => {
+    if (url.href !== peer + "mcp") return;
     const { method, id, params } = JSON.parse(options.body);
     requests.push(method);
     assert.equal(options.credentials, "omit");
@@ -156,12 +160,14 @@ test("MCP handshake, session, discovery, validated call, and streamed result run
     if (method === "tools/list") return Response.json(reply({ tools: [{ name: "receiving_records", inputSchema: { type: "object", additionalProperties: false } }] }));
     assert.deepEqual(params, { name: "receiving_records", arguments: {} });
     return new Response('data: {"jsonrpc":"2.0","method":"notifications/progress"}\n\ndata: ' + JSON.stringify(reply({
-      content: [{ type: "text", text: JSON.stringify({ records: peerGraph.tools[0].relay_records }) }]
+      content: [{ type: "text", text: JSON.stringify({ records: peerRecords }) }]
     })) + "\n\n", { headers: { "Content-Type": "text/event-stream" } });
   } });
-  assert.equal((await run()).results.filter((r) => r.match)[0].id, "harbor");
+  const [match] = (await run()).results.filter((r) => r.match);
+  assert.equal(match.id, "harbor");
+  assert.equal(match.source, peer + "mcp");
   assert.deepEqual(requests, ["initialize", "notifications/initialized", "tools/list", "tools/call"]);
-  assert.equal(confirmations.length, 4);
+  assert.equal(confirmations.length, 7);
   assert.deepEqual(confirmations.at(-1).details, {});
 });
 

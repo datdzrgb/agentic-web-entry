@@ -1,0 +1,3 @@
+[
+  { "id": "harbor", "name": "Harbor Community Fridge", "categories": ["produce", "chilled"], "max": 45, "open": "18:00", "close": "20:00", "coldTransport": true, "revision": "HB-002" }
+]
