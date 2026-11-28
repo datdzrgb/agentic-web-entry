@@ -1,14 +1,16 @@
 export const criteria = {
   category: { label: "Donation type", meaning: "accepted categories of food and types of donations", words: /food|category|accept|ingredient|type/ },
   quantity: { label: "Portion limit", meaning: "maximum quantity, number of servings and portion capacity", words: /quantity|portions?|servings?|capacity|limit|amount/ },
-  hours: { label: "Receiving window", meaning: "arrival time, opening hours, late evening closing time and schedule", words: /time|hour|open|clos|late|early|schedule|arriv/ },
+  hours: { label: "Receiving window", meaning: "arrival time, opening hours, late evening closing time and schedule", words: /\b(?:times?|hours?|open(?:s|ing)?|clos(?:e[sd]?|ing)|late[r]?|earl(?:y|ier)|schedules?|arriv(?:als?|e[sd]?|ing))\b/ },
   transport: { label: "Transport", meaning: "cold transportation, insulated cooler and delivery equipment", words: /cold|cooler|chill|transport|vehicle|ice/ }
 };
 
 export const browserModel = "HuggingFaceTB/SmolLM2-135M-Instruct";
 
 export function ruleFocus(question) {
-  return Object.keys(criteria).find((key) => criteria[key].words.test(question.toLowerCase()));
+  const text = question.toLowerCase();
+  if (criteria.hours.words.test(text)) return "hours";
+  return Object.keys(criteria).find((key) => criteria[key].words.test(text));
 }
 
 export class BrowserInference {

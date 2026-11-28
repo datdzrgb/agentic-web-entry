@@ -131,6 +131,14 @@ test("model receives instructions and observations and chooses which declared to
   assert.deepEqual(specialistSteps[1].observations, ["partner_policy returned 1 policy records"]);
 });
 
+test("time questions prioritize the receiving window even when they also describe the food", async () => {
+  const { run } = fixture();
+  const { focus, results } = await run({ inquiry: "What time can I drop off chilled food?", instant: true });
+  assert.equal(focus, "hours");
+  assert.equal(results.find((r) => r.id === "harbor").checks[0].key, "hours");
+  assert.equal(ruleFocus("Do you accept chilled food?"), "category");
+});
+
 test("matching is mechanical and fail-closed for quantity, cutoff and transport", () => {
   const record = peerRecords[0];
   assert.equal(evaluate(record, lot).match, true);
