@@ -1,0 +1,4 @@
+[
+  { "id": "market", "name": "Market Street Pantry", "categories": ["produce", "dry"], "max": 60, "open": "16:00", "close": "19:00", "coldTransport": false, "revision": "MS-004" },
+  { "id": "orchard", "name": "Orchard Mutual Aid", "categories": ["dry", "produce"], "max": 25, "open": "17:00", "close": "20:00", "coldTransport": false, "revision": "OM-003" }
+]

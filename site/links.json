@@ -1,0 +1,4 @@
+{
+  "version": 1,
+  "networks": { "surplus_relay": { "partner_policy": "./partner/receiving_policy" } }
+}

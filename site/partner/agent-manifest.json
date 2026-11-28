@@ -1,0 +1,15 @@
+{
+  "brand": "Harbor Community Fridge",
+  "networks": [
+    {
+      "name": "receiving_policy",
+      "front_man": "intake_desk",
+      "hocon": "./receiving_policy.network.json",
+      "description": "Published receiving policy for Harbor Community Fridge."
+    }
+  ],
+  "llm_router": { "base_url": "https://huggingface.co/Xenova/all-MiniLM-L6-v2", "kind": "browser-embedding", "model": "Xenova/all-MiniLM-L6-v2" },
+  "peer_policy": { "mode": "closed", "deny_origins": [] },
+  "linking": { "protocol": "nsdeploy-link/v1", "exports": [{ "network": "receiving_policy", "front_man": "intake_desk", "url": "receiving_policy" }] },
+  "deployment": { "mode": "static", "self_contained_runtime": true }
+}

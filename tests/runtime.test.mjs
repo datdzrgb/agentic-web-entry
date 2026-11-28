@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { BrowserRuntime, evaluate, validAgainst, validateNetwork } from "../site/runtime.js";
+import { BrowserInference } from "../site/inference.js";
+
+const base = "https://relay.example/entry/";
+const peer = "https://fridge.example/policies/";
+const read = async (path) => JSON.parse(await readFile(new URL("../site/" + path, import.meta.url)));
+const [manifest, network, links, peerManifest, peerGraph, peerLinks, local] = await Promise.all([
+  read("agent-manifest.json"), read("surplus_relay.network.json"), read("links.json"),
+  read("partner/agent-manifest.json"), read("partner/receiving_policy.network.json"),
+  read("partner/links.json"), read("receiving-records.json")
+]);
+links.networks.surplus_relay.partner_policy = peer + "receiving_policy";
+const lot = { category: "chilled", quantity: 36, arrival: "18:30", cold: true };
+
+function fixture({ confirm = () => true, graph = network, partnerManifest = peerManifest, partnerGraph = peerGraph,
+  manifestData = manifest, onRequest, limits } = {}) {
+  const calls = [];
+  const events = [];
+  const rankings = [];
+  const ops = new Map([
+    [base + "agent-manifest.json", manifestData], [base + "links.json", links],
+    [base + "surplus_relay.network.json", graph], [peer + "agent-manifest.json", partnerManifest],
+    [peer + "receiving_policy.network.json", partnerGraph], [peer + "links.json", peerLinks]
+  ]);
+  const runtime = new BrowserRuntime({
+    base, limits, confirm, trace: (...record) => events.push(record),
+    router: { rank: async (...args) => { rankings.push(args); return { focus: "transport", mode: "Fixture" }; } },
+    fetcher: async (url, options) => {
+      calls.push({ url: url.href, options });
+      return (await onRequest?.(url, options)) ?? (ops.has(url.href) ? Response.json(ops.get(url.href)) : new Response("", { status: 404 }));
+    }
+  });
+  runtime.registerAction({ name: "get_receiving_records", description: "Read local policies", effect: "read",
+    schema: { type: "object", additionalProperties: false }, handler: () => Promise.resolve(local) });
+  const run = (options = {}) => runtime.run({ lot, inquiry: "Which place requires a cooler?", network: "surplus_relay",
+    privateContext: { private_note: "must not be forwarded" }, ...options });
+  return { runtime, calls, events, rankings, run };
+}
+
+test("published graphs run locally including a consented exact peer, with caller inference and no private data sent", async () => {
+  const dialogs = [];
+  const altered = structuredClone(peerManifest);
+  altered.llm_router.model = "untrusted-alternate";
+  const { run, calls, events, rankings } = fixture({ partnerManifest: altered, confirm: (entry) => dialogs.push(entry) && true });
+  const output = await run();
+  assert.deepEqual(output.results.filter((r) => r.match).map((r) => r.id), ["harbor"]);
+  assert.equal(output.results[0].independent, true);
+  assert.equal(output.results[0].checks[0].key, "transport");
+  assert.equal(dialogs.length, 3);
+  assert.ok(dialogs.every((request) => request.origin === "https://fridge.example"));
+  assert.equal(rankings[0][3], manifest.llm_router.model);
+  assert.deepEqual(events.filter(([type]) => type === "agent").map(([, text]) => text.split(" · ")[0]), ["coordinator", "receiving specialist", "intake desk"]);
+  assert.ok(calls.filter(({ url }) => url.startsWith(peer)).every(({ options }) => options.credentials === "omit"
+    && options.headers === undefined && options.body === undefined && options.redirect === "error"));
+});
+
+test("explicit one-run approval is scoped to public artifacts and expires on the next run", async () => {
+  let count = 0;
+  const { run } = fixture({ confirm: () => (++count === 1 ? "run" : false) });
+  assert.equal((await run()).results.length, 3);
+  const denied = await run();
+  assert.equal(count, 2);
+  assert.equal(denied.results.length, 2);
+  assert.match(denied.warnings[0], /Permission declined/);
+});
+
+test("closed origin and an exact-name mismatch never silently substitute a partner", async () => {
+  const closed = fixture({ manifestData: { ...manifest, peer_policy: { mode: "closed" } } });
+  assert.match((await closed.run()).warnings[0], /Origin blocked/);
+  assert.equal(closed.calls.filter(({ url }) => url.startsWith(peer)).length, 0);
+  const missing = fixture({ partnerManifest: { ...peerManifest, networks: [{ ...peerManifest.networks[0], name: "wrong" }] } });
+  assert.match((await missing.run()).warnings[0], /Exact network not found/);
+  assert.equal(missing.calls.filter(({ url }) => url.startsWith(peer)).length, 1);
+});
+
+test("malformed graphs, cycles, and execution over budget stop visibly before inference", async () => {
+  const graph = structuredClone(network);
+  graph.tools[1].tools.push("missing_agent");
+  assert.throws(() => validateNetwork(graph, manifest.networks[0], links.networks.surplus_relay), /Unresolved/);
+  graph.tools[1].tools = ["coordinator"];
+  const cycled = fixture({ graph });
+  await assert.rejects(cycled.run(), /cycle/);
+  assert.equal(cycled.rankings.length, 0);
+  const budget = fixture({ limits: { agents: 1 } });
+  await assert.rejects(budget.run(), /Agent execution budget exceeded/);
+  assert.equal(budget.rankings.length, 0);
+});
+
+test("matching is mechanical and fail-closed for quantity, cutoff and transport", () => {
+  const record = peerGraph.tools[0].relay_records[0];
+  assert.equal(evaluate(record, lot).match, true);
+  assert.equal(evaluate(record, { ...lot, quantity: 46 }).match, false);
+  assert.equal(evaluate(record, { ...lot, arrival: "20:00" }).match, false);
+  assert.equal(evaluate(record, { ...lot, cold: false }).checks[0].ok, false);
+  assert.equal(validAgainst({ x: "bad" }, { type: "object", properties: { x: { type: "string", pattern: "^good$" } } }), false);
+});
+
+test("MCP handshake, session, discovery, validated call, and streamed result run without credentials", async () => {
+  const graph = structuredClone(network);
+  graph.tools[1].tools = [{ url: "https://mcp.example/mcp", tools: ["receiving_records"] }];
+  const requests = [];
+  const confirmations = [];
+  const { run } = fixture({ graph, confirm: (entry) => confirmations.push(entry) && true, onRequest: (url, options) => {
+    if (url.hostname !== "mcp.example") return;
+    const { method, id, params } = JSON.parse(options.body);
+    requests.push(method);
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.headers.Authorization, undefined);
+    if (method !== "initialize") {
+      assert.equal(options.headers["Mcp-Session-Id"], "demo-session");
+      assert.equal(options.headers["MCP-Protocol-Version"], "2025-06-18");
+    }
+    const reply = (result) => ({ jsonrpc: "2.0", id, result });
+    if (method === "initialize") return Response.json(reply({ protocolVersion: "2025-06-18" }), { headers: { "Mcp-Session-Id": "demo-session" } });
+    if (method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (method === "tools/list") return Response.json(reply({ tools: [{ name: "receiving_records", inputSchema: { type: "object", additionalProperties: false } }] }));
+    assert.deepEqual(params, { name: "receiving_records", arguments: {} });
+    return new Response('data: {"jsonrpc":"2.0","method":"notifications/progress"}\n\ndata: ' + JSON.stringify(reply({
+      structuredContent: { records: peerGraph.tools[0].relay_records }
+    })) + "\n\n", { headers: { "Content-Type": "text/event-stream" } });
+  } });
+  assert.equal((await run()).results.filter((r) => r.match)[0].id, "harbor");
+  assert.deepEqual(requests, ["initialize", "notifications/initialized", "tools/list", "tools/call"]);
+  assert.equal(confirmations.length, 4);
+  assert.deepEqual(confirmations.at(-1).details, {});
+});
+
+test("writes require reviewed arguments; failures are not retried", async () => {
+  const reviewed = [];
+  const { runtime } = fixture({ confirm: (entry) => reviewed.push(entry) && true });
+  const turn = { controller: new AbortController(), trustedArtifacts: new Set() };
+  let calls = 0;
+  runtime.registerAction({ name: "demo_write", description: "Synthetic write", effect: "write", schema: { type: "object" },
+    handler: () => { calls++; throw new Error("Disconnected"); } });
+  await assert.rejects(runtime.callAction("demo_write", { proposal: "test" }, turn), /outcome unknown.*not retried/i);
+  assert.deepEqual(reviewed[0].details, { proposal: "test" });
+  assert.equal(calls, 1);
+});
+
+test("browser model scores set focus; unavailable worker times out to deterministic rules", async () => {
+  const worker = { postMessage() {
+    [0.05, 0.12, 0.81, 0.26].forEach((score, index) => this.onmessage({ data: { score, index } }));
+    this.onmessage({ data: { done: true } });
+  } };
+  const model = new BrowserInference({ model: "demo", worker: () => worker });
+  const streamed = [];
+  assert.deepEqual(await model.rank("Who is still open?", false, undefined, "demo", (value) => streamed.push(value)), { focus: "hours", mode: "Browser AI" });
+  assert.equal(streamed.length, 4);
+  let stopped = false;
+  const offline = new BrowserInference({ model: "demo", timeout: 5, worker: () => ({ postMessage() {}, terminate() { stopped = true; } }) });
+  assert.deepEqual(await offline.rank("Do I need a cooler?"), { focus: "transport", mode: "Rules fallback" });
+  assert.equal(stopped, true);
+});

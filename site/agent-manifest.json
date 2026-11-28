@@ -1,0 +1,15 @@
+{
+  "brand": "Surplus Relay",
+  "networks": [
+    {
+      "name": "surplus_relay",
+      "front_man": "coordinator",
+      "hocon": "./surplus_relay.network.json",
+      "description": "Compare a surplus lot with published receiving policies."
+    }
+  ],
+  "llm_router": { "base_url": "https://huggingface.co/Xenova/all-MiniLM-L6-v2", "kind": "browser-embedding", "model": "Xenova/all-MiniLM-L6-v2" },
+  "peer_policy": { "mode": "open", "deny_origins": [] },
+  "linking": { "protocol": "nsdeploy-link/v1", "exports": [{ "network": "surplus_relay", "front_man": "coordinator", "url": "surplus_relay" }] },
+  "deployment": { "mode": "static", "self_contained_runtime": true }
+}
