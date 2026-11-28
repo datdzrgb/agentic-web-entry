@@ -88,13 +88,16 @@ function render({ results: rows, warnings, mode: engine, focus }) {
     const head = element("div", "", "result-title");
     head.append(element("h3", record.name), element("span", record.match ? "✓ POLICY MATCH" : "NOT A MATCH", "badge"));
     const source = element("p", "", "result-source");
-    const sourceLink = element("a", record.sourceType === "mcp" ? "MCP policy" : record.sourceType === "mcp-peer" ?
-      (record.independent ? "Independent peer · MCP" : "Bundled partner · MCP") : record.independent ? "Independent peer" : "Local policy");
-    sourceLink.href = record.sourceType === "mcp" ? record.source : record.source.endsWith("/") ?
-      new URL("receiving-records.json", record.source) : new URL("agent-manifest.json", new URL(".", record.source));
-    sourceLink.target = "_blank";
-    sourceLink.rel = "noopener noreferrer";
-    source.append(sourceLink, " · " + record.revision);
+    const label = record.sourceType === "mcp" ? "MCP policy" : record.sourceType === "mcp-peer" ?
+      (record.independent ? "Independent peer · MCP" : "Bundled partner · MCP") : record.independent ? "Independent peer" : "Local policy";
+    const sourceLabel = element(record.sourceType === "mcp" ? "span" : "a", label);
+    if (record.sourceType !== "mcp") {
+      sourceLabel.href = record.sourceType === "mcp-peer" ? record.source : record.source.endsWith("/") ?
+        new URL("receiving-records.json", record.source) : new URL("agent-manifest.json", new URL(".", record.source));
+      sourceLabel.target = "_blank";
+      sourceLabel.rel = "noopener noreferrer";
+    }
+    source.append(sourceLabel, " · " + record.revision);
     const checks = element("ul", "", "checks");
     record.checks.forEach((item) => checks.append(element("li", (item.ok ? "✓ " : "× ") + item.text, item.ok ? "" : "blocked")));
     card.append(head, source, checks);

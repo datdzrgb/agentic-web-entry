@@ -70,6 +70,14 @@ try {
   const mode = await evaluate("document.querySelector('#mode').textContent");
   assert.match(mode, /^(BROWSER AI|RULES FALLBACK)$/);
   assert.match(await evaluate("document.querySelector('.match').innerText"), /Harbor Community Fridge[\s\S]*Independent peer/);
+  const citation = await evaluate(`(() => {
+    const source = document.querySelector('.match .result-source');
+    return { url: source.querySelector('a').href, revision: source.textContent.split(' · ').at(-1) };
+  })()`);
+  assert.equal(citation.url, "http://127.0.0.1:4174/partner/receiving-policy.json");
+  const response = await fetch(citation.url);
+  assert.equal(response.ok, true);
+  assert.ok((await response.json()).some((record) => record.id === "harbor" && record.revision === citation.revision));
   assert.equal(await evaluate("document.querySelectorAll('.match').length"), 1);
   assert.match(await evaluate("document.querySelector('.result-summary').innerText"), /Focus: Receiving window/);
   await evaluate("document.querySelector('#audit').open = true");

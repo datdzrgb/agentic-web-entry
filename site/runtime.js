@@ -254,8 +254,8 @@ export class BrowserRuntime {
           const records = [];
           for (const approvedTool of tool.tools) {
             try {
-              const data = await this.callMcp(endpoint, approvedTool, {}, site, turn, transport);
-              const source = transport ? site.id : endpoint.href;
+              const data = await this.callMcp(endpoint, approvedTool, {}, site, turn, transport?.request);
+              const source = transport?.policy.href ?? endpoint.href;
               const sourceType = transport ? "mcp-peer" : "mcp";
               records.push(...recordsOf(data?.records ?? data).map((r) => ({
                 ...r, source, sourceType, independent: new URL(source).origin !== this.base.origin
@@ -327,7 +327,7 @@ export class BrowserRuntime {
     if (endpoint.origin !== site.base.origin || policy.origin !== site.base.origin) {
       throw new Error("Browser-hosted MCP must read its own publisher's public policy");
     }
-    return policyMcpTransport(() => this.json(policy, site, "read network policy artifact", turn));
+    return { policy, request: policyMcpTransport(() => this.json(policy, site, "read network policy artifact", turn)) };
   }
 
   async callMcp(url, name, args, site, turn, transport) {

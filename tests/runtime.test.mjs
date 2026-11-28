@@ -71,6 +71,8 @@ test("published graphs run locally including a consented exact peer, with caller
   assert.deepEqual(events.filter(([type]) => type === "mcp").map(([, text]) => text.split(" · ")[0]),
     ["initialize", "notifications/initialized", "tools/list", "tools/call"]);
   assert.equal(output.results[0].sourceType, "mcp-peer");
+  assert.equal(output.results[0].source, peer + "receiving-policy.json");
+  assert.equal(output.results[0].revision, peerRecords[0].revision);
   assert.ok(calls.filter(({ url }) => url.startsWith(peer)).every(({ options }) => options.credentials === "omit"
     && options.headers === undefined && options.body === undefined && options.redirect === "error"));
 });
