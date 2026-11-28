@@ -3,6 +3,7 @@ import { readJsonLimited } from "./http.js";
 
 const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const identifier = /^[a-z][a-z0-9_]{0,63}$/;
+const agentIdentifier = /^[a-z][a-z0-9_-]{0,63}$/i;
 const object = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const has = (obj, key) => Object.hasOwn(obj ?? {}, key);
 const readOnly = new Set(["category", "quantity", "hours", "transport"]);
@@ -51,7 +52,7 @@ export function validateNetwork(graph, entry, links) {
   if (!object(graph) || !Array.isArray(graph.tools) || !graph.tools.length || graph.tools.length > 20) throw new Error("Invalid agent graph");
   const agents = new Map();
   for (const node of graph.tools) {
-    if (!object(node) || typeof node.name !== "string" || !identifier.test(node.name) || agents.has(node.name)
+    if (!object(node) || typeof node.name !== "string" || !agentIdentifier.test(node.name) || agents.has(node.name)
       || has(node, "class") || has(node, "code") || has(node, "toolbox")
       || typeof node.instructions !== "string" || !node.instructions.trim() || node.instructions.length > 10000
       || typeof node.function?.description !== "string" || node.function?.parameters?.type !== "object"
@@ -177,7 +178,7 @@ export class BrowserRuntime {
   async load(url, turn, caller) {
     const target = address(url);
     const name = target.pathname.split("/").pop();
-    if (!identifier.test(name) || target.search) throw new Error("A peer URL must name the exact network");
+    if (!agentIdentifier.test(name) || target.search) throw new Error("A peer URL must name the exact network");
     const base = new URL(".", target);
     const manifest = await this.json(new URL("agent-manifest.json", base), caller, "read network manifest", turn);
     if (manifest?.peer_policy && (!["open", "closed"].includes(manifest.peer_policy.mode) ||

@@ -92,6 +92,8 @@ test("closed origin and an exact-name mismatch never silently substitute a partn
 
 test("malformed graphs, cycles, and execution over budget stop visibly before inference", async () => {
   const graph = structuredClone(network);
+  graph.tools[0].tools[0] = graph.tools[1].name = "receiving-specialist";
+  assert.equal(validateNetwork(graph, manifest.networks[0], links.networks.surplus_relay).size, 2);
   graph.tools[1].tools.push("missing_agent");
   assert.throws(() => validateNetwork(graph, manifest.networks[0], links.networks.surplus_relay), /Unresolved/);
   graph.tools[1].tools = ["coordinator"];
